@@ -1,0 +1,19 @@
+{
+  "name": "나이테",
+  "short_name": "나이테",
+  "description": "한 해의 계획과 하루의 삶, 교회의 절기를 함께 보는 플래너",
+  "lang": "ko",
+  "dir": "ltr",
+  "id": "./",
+  "start_url": "./#/today",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F1F3F0",
+  "theme_color": "#F1F3F0",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

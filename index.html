@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ko" data-season="advent">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>나이테</title>
+<meta name="description" content="한 해의 계획과 하루의 삶, 교회의 절기를 함께 보는 플래너">
+<meta name="theme-color" content="#F1F3F0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151A1C" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="나이테">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<link rel="preload" href="./fonts/maruburi/MaruBuri-Light.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="./fonts/maruburi/MaruBuri-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="./fonts/pretendard/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="./css/app.css">
+</head>
+<body>
+<div class="bg-word" id="bg-word" aria-hidden="true"></div>
+<main class="app" id="app"><noscript>나이테는 자바스크립트가 켜져 있어야 열립니다.</noscript></main>
+<nav class="tabs" id="tabs" aria-label="화면">
+  <div class="in">
+    <a class="tab" href="#/today" data-tab="today"><b>오늘</b></a>
+    <a class="tab" href="#/week" data-tab="week"><b>주</b></a>
+    <a class="tab" href="#/year" data-tab="year"><b>해</b></a>
+    <a class="tab" href="#/inbox" data-tab="inbox"><b>모음</b></a>
+    <button class="fab" data-act="fab" aria-label="적어 두기"></button>
+  </div>
+</nav>
+<div id="sheet-root"></div>
+<script type="module" src="./js/app.js"></script>
+</body>
+</html>
