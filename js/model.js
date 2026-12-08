@@ -18,7 +18,35 @@ export function repeatHits(i, d) {
     const last = new Date(D.getFullYear(), D.getMonth() + 1, 0).getDate();
     return D.getDate() === Math.min(S0.getDate(), last);
   }
+  if (r.freq === 'monthlyNth') {
+    // 그달 n째 ○요일에서 offset일 지난 날(앞달 규칙이 이달로 넘어온 경우도 본다)
+    for (const back of [0, 1]) {
+      const t = nthWeekday(D.getFullYear(), D.getMonth() - back, r.nth, r.wd, r.offset || 0);
+      if (t && ymd(t) === d) return true;
+    }
+    return false;
+  }
   return false;
+}
+
+// 그달 n째 ○요일(요일은 월 0 … 일 6). 그런 날이 없으면 null
+export function nthWeekday(y, m, nth, wd, offset = 0) {
+  const first = new Date(y, m, 1);
+  const day = 1 + ((wd - dow(first) + 7) % 7) + (nth - 1) * 7;
+  const last = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  if (day > last) return null;
+  return addDays(new Date(first.getFullYear(), first.getMonth(), day), offset);
+}
+const WD_NAME = ['월요일', '화요일', '수요일', '목요일', '금요일', '토요일', '주일'];
+const ORD_K = ['첫째', '둘째', '셋째', '넷째', '다섯째'];
+export function nthRule(start) {
+  const S0 = parse(start);
+  return { nth: Math.ceil(S0.getDate() / 7), wd: dow(S0), offset: 0 };
+}
+export function nthLabel(r) {
+  const base = `매달 ${ORD_K[r.nth - 1]} ${WD_NAME[r.wd]}`;
+  if (!r.offset) return base;
+  return `${base} 지나 ${WD_NAME[(r.wd + r.offset) % 7]}`;
 }
 const occurrence = (i, d) => ({ ...i, id: `${i.id}@${d}`, master: i.id, start0: i.date, date: d, done: !!(i.doneDates && i.doneDates[d]) });
 export const itemsOn = (d) => items((i) => (i.repeat ? repeatHits(i, d) : i.date === d)).map((i) => (i.repeat ? occurrence(i, d) : i));
@@ -42,10 +70,18 @@ export function skipOccurrence(id) {
 }
 
 // n번째 되는 날(마지막 날 계산용)
-export function nthDate(start, freq, n) {
+export function nthDate(start, freq, n, rule) {
   const S0 = parse(start);
   if (freq === 'daily') return ymd(addDays(S0, n - 1));
   if (freq === 'weekly') return ymd(addDays(S0, 7 * (n - 1)));
+  if (freq === 'monthlyNth') {
+    let k = 0;
+    for (let mo = 0; mo < n + 24; mo++) {
+      const t = nthWeekday(S0.getFullYear(), S0.getMonth() + mo, rule.nth, rule.wd, rule.offset || 0);
+      if (t && ymd(t) >= start && ++k === n) return ymd(t);
+    }
+    return start;
+  }
   const y = S0.getFullYear(), m = S0.getMonth() + n - 1;
   const last = new Date(y, m + 1, 0).getDate();
   return ymd(new Date(y, m, Math.min(S0.getDate(), last)));
@@ -55,7 +91,7 @@ export function repeatText(i) {
   const r = i.repeat;
   if (!r) return '';
   const S0 = parse(i.start0 || i.date);
-  const base = r.freq === 'daily' ? '매일' : r.freq === 'weekly' ? `매주 ${DOW_LONG[dow(S0)]}` : `매달 ${S0.getDate()}일`;
+  const base = r.freq === 'daily' ? '매일' : r.freq === 'weekly' ? `매주 ${DOW_LONG[dow(S0)]}` : r.freq === 'monthlyNth' ? nthLabel(r) : `매달 ${S0.getDate()}일`;
   if (r.count && i.start0 && r.freq === 'weekly') return `${base}, ${r.count}번 중 ${diffDays(parse(i.date), S0) / 7 + 1}번째`;
   if (r.count) return `${base}, ${r.count}번`;
   if (r.until) { const U = parse(r.until); return `${base}, ${U.getMonth() + 1}월 ${U.getDate()}일까지`; }

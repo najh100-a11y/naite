@@ -1,5 +1,5 @@
 // 나이테 서비스 워커: 앱 껍데기를 담아 두고, 알림을 띄운다
-const VERSION = 'naite-3';
+const VERSION = 'naite-4';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/views.js', './js/sheets.js', './js/store.js', './js/model.js', './js/cal.js', './js/data.js', './js/supa.js', './js/push.js', './js/ui.js', './js/widget.js',

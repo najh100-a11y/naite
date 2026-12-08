@@ -62,7 +62,8 @@ const dayLabel = (d) => { const n = C.diffDays(parse(d), C.today()); return n ==
 function repeatFields(d, startDate) {
   const S0 = startDate ? parse(startDate) : C.today();
   const wk = C.DOW_LONG[dow(S0)];
-  let html = `<div class="chip-label">반복</div><div class="chips">${chip('rep', '', '안 함', !d.rep)}${chip('rep', 'weekly', `매주 ${wk}`, d.rep === 'weekly')}${chip('rep', 'daily', '매일', d.rep === 'daily')}${chip('rep', 'monthly', `매달 ${S0.getDate()}일`, d.rep === 'monthly')}</div>`;
+  const nthR = d.keepNth || M.nthRule(ymd(S0));
+  let html = `<div class="chip-label">반복</div><div class="chips">${chip('rep', '', '안 함', !d.rep)}${chip('rep', 'weekly', `매주 ${wk}`, d.rep === 'weekly')}${chip('rep', 'daily', '매일', d.rep === 'daily')}${chip('rep', 'monthly', `매달 ${S0.getDate()}일`, d.rep === 'monthly')}${nthR.nth <= 5 ? chip('rep', 'monthlyNth', M.nthLabel(nthR), d.rep === 'monthlyNth') : ''}</div>`;
   if (d.rep) {
     html += `<div class="chip-label">언제까지</div><div class="chips">${chip('endMode', 'never', '계속', d.endMode === 'never')}${chip('endMode', 'count', '횟수로', d.endMode === 'count')}${chip('endMode', 'until', '날짜까지', d.endMode === 'until')}</div>`;
     if (d.endMode === 'count') html += `<label class="field"><span>몇 번</span><input type="number" inputmode="numeric" min="1" max="200" name="d.count" value="${dv('count')}" placeholder="예: 7"></label>`;
@@ -73,9 +74,10 @@ function repeatFields(d, startDate) {
 function buildRepeat(d, start) {
   if (!d.rep || !start) return null;
   let until = null, count = null;
-  if (d.endMode === 'count') { count = Math.min(200, Math.max(1, parseInt(d.count, 10) || 1)); until = M.nthDate(start, d.rep, count); }
+  const rule = d.rep === 'monthlyNth' ? (d.keepNth || M.nthRule(start)) : null;
+  if (d.endMode === 'count') { count = Math.min(200, Math.max(1, parseInt(d.count, 10) || 1)); until = M.nthDate(start, d.rep, count, rule); }
   else if (d.endMode === 'until' && d.until) until = d.until < start ? start : d.until;
-  return { freq: d.rep, until, count };
+  return rule ? { freq: d.rep, nth: rule.nth, wd: rule.wd, offset: rule.offset || 0, until, count } : { freq: d.rep, until, count };
 }
 
 // ───────── 초기값 ─────────
@@ -94,7 +96,8 @@ const INIT = {
     if (!i) return;
     const r = i.repeat || {};
     c.draft = { ...i, dur: i.dur ? String(i.dur) : '', remind: i.remind == null ? '' : String(i.remind), to: i.delegate?.to || '', check: i.delegate?.check || '',
-      rep: r.freq || '', endMode: r.count ? 'count' : r.until ? 'until' : 'never', count: r.count ? String(r.count) : '', until: r.until || '' };
+      rep: r.freq || '', endMode: r.count ? 'count' : r.until ? 'until' : 'never', count: r.count ? String(r.count) : '', until: r.until || '',
+      keepNth: r.freq === 'monthlyNth' ? { nth: r.nth, wd: r.wd, offset: r.offset || 0 } : null };
   },
   place(c) { c.draft = { open: '' }; },
   close(c) {
