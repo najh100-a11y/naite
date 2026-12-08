@@ -6,6 +6,7 @@ import { SEASONS, SERMONS, MONTHS, GOALS, STAGES, HOLIDAYS, CHURCH } from './dat
 import { esc, attr, ICON, check } from './ui.js';
 import { signedIn, getSession } from './supa.js';
 import { pushState, isIOS, isStandalone } from './push.js';
+import { widgetKey } from './widget.js';
 
 const { ymd, parse, addDays, dow, monday, fmtDate, toMin, fromMin, durText, SABBATH, LORDS_DAY } = C;
 
@@ -474,6 +475,16 @@ export function viewSettings(syncInfo) {
     <div class="set-row"><span class="k">주간 미리보기</span><span style="display:flex;gap:10px;align-items:center"><select data-change="weekly-dow">${C.DOW_LONG.map((d, i) => i === 0 ? '' : `<option value="${i}"${n.weekly.dow === i ? ' selected' : ''}>${d}</option>`).join('')}</select><input type="time" value="${n.weekly.time}" data-change="notify-time" data-key="weekly">${sw('weekly', n.weekly.on)}</span></div>
     <div class="set-row"><span class="k">일정 알림 기본값</span><select data-change="event-lead">${[['', '없음'], ['0', '시작할 때'], ['5', '5분 전'], ['10', '10분 전'], ['30', '30분 전'], ['60', '1시간 전']].map(([v, t]) => `<option value="${v}"${String(n.eventLead ?? '') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
     <p class="set-note">월요일 안식일에는 아침과 저녁 알림을 보내지 않고, 주일 아침 알림도 쉽니다. 주간 미리보기를 하는 날에는 아침 알림 대신 미리보기 알림이 갑니다.</p></section>`;
+
+  html += `<section class="set-group"><h2>아이폰 위젯</h2>`;
+  if (!signedIn()) html += `<p class="set-note">로그인하면 Scriptable 앱으로 홈 화면 위젯을 만들 수 있습니다.</p>`;
+  else if (!widgetKey()) html += `<div class="set-row"><span class="k">위젯 만들기</span><button class="btn btn-ink" style="padding:8px 14px" data-act="widget-create">위젯 스크립트 복사</button></div>
+    <p class="set-note">위젯 열쇠를 새로 만들고, 그 열쇠가 들어간 스크립트를 복사합니다. Scriptable에서 새 스크립트를 만들어 붙여 넣으면 됩니다.</p>`;
+  else html += `<div class="set-row"><span class="k">위젯이 켜져 있습니다</span><button class="v" data-act="widget-copy">스크립트 다시 복사</button></div>
+    <div class="set-row"><span class="k">열쇠 바꾸기</span><button class="v" data-act="widget-create">새 열쇠로 복사</button></div>
+    <div class="set-row"><span class="k">위젯 끄기</span><button class="v danger" data-act="widget-off">끄기</button></div>
+    <p class="set-note">위젯은 이 앱이 올려 둔 앞으로 8일 치 요약을 읽습니다. 앱을 열거나 고칠 때마다 요약이 새로 올라갑니다. 열쇠를 바꾸면 예전 스크립트는 더 이상 열리지 않습니다.</p>`;
+  html += `</section>`;
 
   const rh = S.list('rhythm').sort((a, b) => (a.start || '').localeCompare(b.start || ''));
   html += `<section class="set-group"><h2>리듬</h2>${rh.map((r) => `<button class="set-row" style="width:100%;text-align:left" data-act="rhythm" data-id="${attr(r.id)}"><span class="k">${esc(r.title)}</span><span class="v">${esc(r.freq === 'monthly' ? `매달 ${r.monthDay}일` : daysText(r.days))} ${esc(r.start || '')}</span></button>`).join('')}

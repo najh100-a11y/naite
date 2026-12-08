@@ -324,6 +324,13 @@ const VIEW = {
     </form>`;
   },
 
+  text(c) {
+    return `<h2>${esc(c.ctx.title || '')}</h2>
+      <p class="lead">${esc(c.ctx.lead || '')}</p>
+      <label class="field"><span class="sr">내용</span><textarea readonly rows="10" style="font-size:12px;font-family:ui-monospace,Menlo,monospace" onfocus="this.select()">${esc(c.ctx.body || '')}</textarea></label>
+      ${foot('', '<button class="btn btn-ink" data-act="s-close">닫기</button>')}`;
+  },
+
   install() {
     return `<h2>홈 화면에 추가하기</h2>
       <p class="lead">아이폰에서는 홈 화면에 추가한 웹앱만 알림을 받을 수 있습니다. iOS 16.4 이상이 필요합니다.</p>

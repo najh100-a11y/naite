@@ -7,6 +7,7 @@ import { initSheets, openSheet, closeSheet, isOpen, sheetAct, sheetSubmit } from
 import { signIn, signUp, signOut, onAuth, signedIn } from './supa.js';
 import { enablePush, sendTest, queueReminders, syncReminders, pushState } from './push.js';
 import { toast, ICON } from './ui.js';
+import { queueWidget, syncWidget, createWidgetKey, disableWidget, loadScript, fillScript, widgetKey, widgetOn } from './widget.js';
 
 const app = document.getElementById('app');
 const tabs = document.getElementById('tabs');
@@ -154,6 +155,23 @@ document.addEventListener('click', async (e) => {
       S.saveSettings({ ...st, notify: { ...st.notify, [k]: { ...st.notify[k], on: !st.notify[k].on } } });
       break;
     }
+    case 'widget-create':
+    case 'widget-copy': {
+      if (act === 'widget-create' && widgetKey() && !confirmReplace()) break;
+      const p = (async () => {
+        const key = act === 'widget-copy' && widgetKey() ? widgetKey() : await createWidgetKey();
+        return fillScript(await loadScript(), key);
+      })();
+      const ok = await copyAsync(p);
+      try {
+        const t = await p;
+        if (ok) toast('위젯 스크립트를 복사했습니다. Scriptable에 붙여 넣으세요');
+        else openSheet('text', { title: '위젯 스크립트', lead: '자동 복사가 막혀 있습니다. 아래 칸을 길게 눌러 전체 선택한 뒤 복사하세요.', body: t });
+      } catch (err) { toast(err.message || '위젯을 만들지 못했습니다'); }
+      render();
+      break;
+    }
+    case 'widget-off': await disableWidget(); toast('위젯을 껐습니다'); render(); break;
     case 'export': {
       const blob = new Blob([S.exportAll()], { type: 'application/json' });
       const a = document.createElement('a');
@@ -218,23 +236,44 @@ document.addEventListener('submit', async (e) => {
   add?.();
 });
 
+// 클립보드: 비동기로 만든 글을 누른 순간의 권한으로 복사한다(Safari는 ClipboardItem에 약속을 받는다)
+async function copyAsync(p) {
+  try {
+    if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': p.then((t) => new Blob([t], { type: 'text/plain' })) })]);
+      return true;
+    }
+    const t = await p;
+    await navigator.clipboard.writeText(t);
+    return true;
+  } catch (e) { return false; }
+}
+// 열쇠를 바꾸면 예전 위젯이 멈춘다는 것을 한 번 묻는다(시트 대신 기본 확인창은 쓰지 않는다)
+let replaceArmed = 0;
+function confirmReplace() {
+  if (Date.now() - replaceArmed < 5000) return true;
+  replaceArmed = Date.now();
+  toast('예전 위젯 스크립트는 멈춥니다. 바꾸려면 한 번 더 누르세요');
+  return false;
+}
+
 // 시트 밖 Esc
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen()) closeSheet(); });
 
 // ───────── 시작 ─────────
 tabs.querySelector('.fab').innerHTML = ICON.plus;
 S.seedIfEmpty();
-S.subscribe(() => { render(); queueReminders(); });
-onAuth(() => { render(); if (signedIn()) { S.sync().catch(() => {}); queueReminders(1000); } });
+S.subscribe(() => { render(); queueReminders(); queueWidget(); });
+onAuth(() => { render(); if (signedIn()) { S.sync().catch(() => {}); queueReminders(1000); queueWidget(2000); } });
 window.addEventListener('hashchange', onRoute);
 onRoute();
 
-if (signedIn()) S.sync().catch(() => {}).finally(() => queueReminders(1500));
+if (signedIn()) S.sync().catch(() => {}).finally(() => { queueReminders(1500); if (widgetOn()) syncWidget().catch(() => {}); });
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   render();
-  if (signedIn()) S.sync().catch(() => {}).finally(() => { if (pushState() === 'on') syncReminders(); });
+  if (signedIn()) S.sync().catch(() => {}).finally(() => { if (pushState() === 'on') syncReminders(); if (widgetOn()) syncWidget().catch(() => {}); });
 });
 
 // 지금 선과 날짜 바뀜
