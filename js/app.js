@@ -98,12 +98,7 @@ document.addEventListener('click', async (e) => {
   switch (act) {
     case 'go': e.preventDefault(); go(el.dataset.to); break;
     case 'back': go(lastMain); break;
-    case 'toggle': {
-      const i = S.get(el.dataset.id);
-      if (!i) return;
-      S.patch(i.id, { done: !i.done, doneAt: !i.done ? Date.now() : null });
-      break;
-    }
+    case 'toggle': M.toggleDone(el.dataset.id); break;
     case 'edit': openSheet('item', { id: el.dataset.id }); break;
     case 'sheet': {
       const { type, ...ctx } = el.dataset;

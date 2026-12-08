@@ -47,6 +47,7 @@ function itemMeta(i, opts = {}) {
 
 export function itemRow(i, opts = {}) {
   const sub = [];
+  if (i.repeat) sub.push(M.repeatText(i));
   if (i.ifthen) sub.push(i.ifthen);
   if (opts.showDate && i.date) sub.push(fmtDate(parse(i.date)));
   if (i.goal) { const g = GOALS.find((x) => x.id === i.goal); if (g) sub.push(g.action); }

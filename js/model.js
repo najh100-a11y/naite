@@ -1,11 +1,66 @@
 // 화면이 쓰는 자료 묶음: 하루, 한 주, 설교 주간, 남은 시간, 알림 목록
 import * as S from './store.js';
 import { SERMONS, STAGES } from './data.js';
-import { ymd, parse, addDays, dow, monday, toMin, fromMin, today, SABBATH, LORDS_DAY, sermonSunday, DOW } from './cal.js';
+import { ymd, parse, addDays, dow, monday, toMin, fromMin, today, diffDays, SABBATH, LORDS_DAY, sermonSunday, DOW, DOW_LONG } from './cal.js';
 
 export const items = (f) => S.list('item', (i) => !i.dropped && (!f || f(i)));
 
-export const itemsOn = (d) => items((i) => i.date === d);
+// 반복 일정: 시작일(date)부터 규칙에 맞는 날마다 하나씩 펼친다. 날마다의 완료는 doneDates, 뺀 날은 skip
+export function repeatHits(i, d) {
+  const r = i.repeat;
+  if (!r || !i.date || d < i.date) return false;
+  if (r.until && d > r.until) return false;
+  if ((i.skip || []).includes(d)) return false;
+  const D = parse(d), S0 = parse(i.date);
+  if (r.freq === 'daily') return true;
+  if (r.freq === 'weekly') return diffDays(D, S0) % 7 === 0;
+  if (r.freq === 'monthly') {
+    const last = new Date(D.getFullYear(), D.getMonth() + 1, 0).getDate();
+    return D.getDate() === Math.min(S0.getDate(), last);
+  }
+  return false;
+}
+const occurrence = (i, d) => ({ ...i, id: `${i.id}@${d}`, master: i.id, start0: i.date, date: d, done: !!(i.doneDates && i.doneDates[d]) });
+export const itemsOn = (d) => items((i) => (i.repeat ? repeatHits(i, d) : i.date === d)).map((i) => (i.repeat ? occurrence(i, d) : i));
+export const masterId = (id) => String(id).split('@')[0];
+
+// 끝냄 표시: 반복 일정은 그날 것만
+export function toggleDone(id) {
+  const [mid, d] = String(id).split('@');
+  const i = S.get(mid);
+  if (!i) return;
+  if (d) {
+    const dd = { ...(i.doneDates || {}) };
+    if (dd[d]) delete dd[d]; else dd[d] = Date.now();
+    S.patch(mid, { doneDates: dd });
+  } else S.patch(mid, { done: !i.done, doneAt: !i.done ? Date.now() : null });
+}
+export function skipOccurrence(id) {
+  const [mid, d] = String(id).split('@');
+  const i = S.get(mid);
+  if (i && d) S.patch(mid, { skip: [...new Set([...(i.skip || []), d])].sort() });
+}
+
+// n번째 되는 날(마지막 날 계산용)
+export function nthDate(start, freq, n) {
+  const S0 = parse(start);
+  if (freq === 'daily') return ymd(addDays(S0, n - 1));
+  if (freq === 'weekly') return ymd(addDays(S0, 7 * (n - 1)));
+  const y = S0.getFullYear(), m = S0.getMonth() + n - 1;
+  const last = new Date(y, m + 1, 0).getDate();
+  return ymd(new Date(y, m, Math.min(S0.getDate(), last)));
+}
+
+export function repeatText(i) {
+  const r = i.repeat;
+  if (!r) return '';
+  const S0 = parse(i.start0 || i.date);
+  const base = r.freq === 'daily' ? '매일' : r.freq === 'weekly' ? `매주 ${DOW_LONG[dow(S0)]}` : `매달 ${S0.getDate()}일`;
+  if (r.count && i.start0 && r.freq === 'weekly') return `${base}, ${r.count}번 중 ${diffDays(parse(i.date), S0) / 7 + 1}번째`;
+  if (r.count) return `${base}, ${r.count}번`;
+  if (r.until) { const U = parse(r.until); return `${base}, ${U.getMonth() + 1}월 ${U.getDate()}일까지`; }
+  return base;
+}
 export const timedOn = (d) => itemsOn(d).filter((i) => i.start).sort((a, b) => a.start.localeCompare(b.start));
 export const dayPins = (d) => itemsOn(d).filter((i) => i.pin === 'day').sort(byCreated);
 export const loose = (d) => itemsOn(d).filter((i) => !i.start && i.pin !== 'day' && !i.evening && i.type !== 'event').sort(byCreated);

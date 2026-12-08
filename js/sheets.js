@@ -58,6 +58,26 @@ const foot = (left, right) => `<div class="sheet-foot"><div>${left || ''}</div><
 const todayStr = () => ymd(C.today());
 const dayLabel = (d) => { const n = C.diffDays(parse(d), C.today()); return n === 0 ? '오늘' : n === 1 ? '내일' : C.DOW_LONG[dow(parse(d))]; };
 
+// 반복 고르기: 안 함, 매일, 매주, 매달 그리고 언제까지
+function repeatFields(d, startDate) {
+  const S0 = startDate ? parse(startDate) : C.today();
+  const wk = C.DOW_LONG[dow(S0)];
+  let html = `<div class="chip-label">반복</div><div class="chips">${chip('rep', '', '안 함', !d.rep)}${chip('rep', 'weekly', `매주 ${wk}`, d.rep === 'weekly')}${chip('rep', 'daily', '매일', d.rep === 'daily')}${chip('rep', 'monthly', `매달 ${S0.getDate()}일`, d.rep === 'monthly')}</div>`;
+  if (d.rep) {
+    html += `<div class="chip-label">언제까지</div><div class="chips">${chip('endMode', 'never', '계속', d.endMode === 'never')}${chip('endMode', 'count', '횟수로', d.endMode === 'count')}${chip('endMode', 'until', '날짜까지', d.endMode === 'until')}</div>`;
+    if (d.endMode === 'count') html += `<label class="field"><span>몇 번</span><input type="number" inputmode="numeric" min="1" max="200" name="d.count" value="${dv('count')}" placeholder="예: 7"></label>`;
+    if (d.endMode === 'until') html += `<label class="field"><span>마지막 날</span><input type="date" name="d.until" value="${dv('until')}"></label>`;
+  }
+  return html;
+}
+function buildRepeat(d, start) {
+  if (!d.rep || !start) return null;
+  let until = null, count = null;
+  if (d.endMode === 'count') { count = Math.min(200, Math.max(1, parseInt(d.count, 10) || 1)); until = M.nthDate(start, d.rep, count); }
+  else if (d.endMode === 'until' && d.until) until = d.until < start ? start : d.until;
+  return { freq: d.rep, until, count };
+}
+
 // ───────── 초기값 ─────────
 const INIT = {
   quick(c) {
@@ -65,12 +85,16 @@ const INIT = {
     const d = c.ctx.date;
     let when = c.ctx.where || 'today';
     if (d) when = d === t ? 'today' : d === tm ? 'tomorrow' : 'date';
-    c.draft = { title: '', when, date: d || t, start: c.ctx.start || '', end: '', kind: c.ctx.start || c.ctx.timed ? 'event' : 'task' };
+    c.draft = { title: '', when, date: d || t, start: c.ctx.start || '', end: '', kind: c.ctx.start || c.ctx.timed ? 'event' : 'task', rep: '', endMode: 'never', count: '', until: '' };
   },
   item(c) {
-    const i = S.get(c.ctx.id);
+    c.mid = M.masterId(c.ctx.id);
+    c.occ = String(c.ctx.id).includes('@') ? String(c.ctx.id).split('@')[1] : null;
+    const i = S.get(c.mid);
     if (!i) return;
-    c.draft = { ...i, dur: i.dur ? String(i.dur) : '', remind: i.remind == null ? '' : String(i.remind), to: i.delegate?.to || '', check: i.delegate?.check || '' };
+    const r = i.repeat || {};
+    c.draft = { ...i, dur: i.dur ? String(i.dur) : '', remind: i.remind == null ? '' : String(i.remind), to: i.delegate?.to || '', check: i.delegate?.check || '',
+      rep: r.freq || '', endMode: r.count ? 'count' : r.until ? 'until' : 'never', count: r.count ? String(r.count) : '', until: r.until || '' };
   },
   place(c) { c.draft = { open: '' }; },
   close(c) {
@@ -110,7 +134,8 @@ const VIEW = {
       <div class="chips">${chip('when', 'today', '오늘', d.when === 'today')}${chip('when', 'tomorrow', '내일', d.when === 'tomorrow')}${chip('when', 'week', '이번 주', d.when === 'week')}${chip('when', 'date', '날짜 고르기', d.when === 'date')}${chip('when', 'inbox', '모음', d.when === 'inbox')}</div>
       ${d.when === 'date' ? `<label class="field"><span>날짜</span><input type="date" name="d.date" value="${dv('date')}"></label>` : ''}
       ${dated ? `<div class="chip-label">종류</div><div class="chips">${chip('kind', 'task', '할 일', d.kind === 'task')}${chip('kind', 'event', '일정', d.kind === 'event')}</div>
-      <div class="pair"><label class="field"><span>시작</span><input type="time" name="d.start" value="${dv('start')}"></label><label class="field"><span>끝</span><input type="time" name="d.end" value="${dv('end')}"></label></div>` : ''}
+      <div class="pair"><label class="field"><span>시작</span><input type="time" name="d.start" value="${dv('start')}"></label><label class="field"><span>끝</span><input type="time" name="d.end" value="${dv('end')}"></label></div>
+      ${repeatFields(d, quickDate(d))}` : ''}
       ${d.when === 'inbox' ? '<p class="mini">언제 할지는 주간 미리보기 때 정합니다.</p>' : ''}
       ${foot('<button type="button" class="btn btn-quiet" data-act="s-close">닫기</button>', '<button class="btn btn-ink" type="submit">담기</button>')}
     </form>`;
@@ -124,20 +149,25 @@ const VIEW = {
     const durs = [['', '정하지 않음'], ['15', '15분'], ['30', '30분'], ['60', '1시간'], ['90', '1시간 30분'], ['120', '2시간'], ['180', '3시간']];
     return `<form data-form="s-item" autocomplete="off">
       <label class="field big"><span class="sr">제목</span><input name="d.title" value="${dv('title')}" required></label>
+      ${c.occ ? `<p class="mini">반복 일정입니다. 여기서 고치면 모든 날에 적용됩니다. ${esc(fmtDate(parse(c.occ), false))} 하루만 빼려면 아래에서 그날만 빼기를 누르세요.</p>` : ''}
       <div class="chips" style="margin-top:14px">${chip('type', 'task', '할 일', d.type !== 'event')}${chip('type', 'event', '일정', d.type === 'event')}</div>
-      <div class="pair"><label class="field"><span>날짜</span><input type="date" name="d.date" value="${dv('date')}"></label><label class="field"><span>장소</span><input name="d.place" value="${dv('place')}"></label></div>
+      <div class="pair"><label class="field"><span>${d.rep ? '시작일' : '날짜'}</span><input type="date" name="d.date" value="${dv('date')}"></label><label class="field"><span>장소</span><input name="d.place" value="${dv('place')}"></label></div>
       <div class="pair"><label class="field"><span>시작</span><input type="time" name="d.start" value="${dv('start')}"></label><label class="field"><span>끝</span><input type="time" name="d.end" value="${dv('end')}"></label></div>
       <div class="pair">
         <label class="field"><span>알림</span><select name="d.remind">${[['', '없음'], ['0', '시작할 때'], ['5', '5분 전'], ['10', '10분 전'], ['30', '30분 전'], ['60', '1시간 전'], ['1440', '하루 전']].map(([v, t]) => `<option value="${v}"${d.remind === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
         ${d.type !== 'event' ? `<label class="field"><span>걸릴 시간</span><select name="d.dur">${durs.map(([v, t]) => `<option value="${v}"${d.dur === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>` : '<span></span>'}
       </div>
-      ${d.type !== 'event' ? `<div class="chip-label">붙잡기</div><div class="chips">${chip('pin', '', '없음', !d.pin)}${chip('pin', 'day', '오늘의 셋', d.pin === 'day')}${chip('pin', 'week', '이번 주의 셋', d.pin === 'week')}${chip('evening', d.evening ? '' : '1', '저녁에', !!d.evening)}</div>
+      ${repeatFields(d, d.date)}
+      ${d.type !== 'event' && !d.rep ? `<div class="chip-label">붙잡기</div><div class="chips">${chip('pin', '', '없음', !d.pin)}${chip('pin', 'day', '오늘의 셋', d.pin === 'day')}${chip('pin', 'week', '이번 주의 셋', d.pin === 'week')}${chip('evening', d.evening ? '' : '1', '저녁에', !!d.evening)}</div>
       <label class="field"><span>언제, 어디서</span><input name="d.ifthen" value="${dv('ifthen')}" placeholder="예: 수요일 오전, 서재에서"></label>` : ''}
       <div class="chip-label">영역</div><div class="chips">${AREAS.map((a) => chip('area', d.area === a ? '' : a, a, d.area === a)).join('')}</div>
       ${goals.length ? `<label class="field"><span>이어지는 실행계획</span><select name="d.goal"><option value="">없음</option>${goals.map((g) => `<option value="${g.id}"${d.goal === g.id ? ' selected' : ''}>${esc(`${g.year} ${g.dna}: ${g.action}`)}</option>`).join('')}</select></label>` : ''}
       ${d.type !== 'event' ? `<div class="pair"><label class="field"><span>맡긴 사람</span><input name="d.to" value="${dv('to')}"></label><label class="field"><span>확인할 날</span><input type="date" name="d.check" value="${dv('check')}"></label></div>` : ''}
       <label class="field"><span>메모</span><textarea name="d.note" rows="3">${dv('note')}</textarea></label>
-      ${foot('<button type="button" class="btn btn-quiet danger" data-act="s-del">지우기</button>', '<button type="button" class="btn btn-line" data-act="s-close">닫기</button><button class="btn btn-ink" type="submit">저장</button>')}
+      ${c.occ
+        ? `<div class="btn-row" style="margin-top:22px;gap:18px"><button type="button" class="btn btn-quiet" data-act="s-skip">${esc(fmtDate(parse(c.occ), false))}만 빼기</button><button type="button" class="btn btn-quiet danger" data-act="s-del">반복 전체 지우기</button></div>`
+          + foot('', '<button type="button" class="btn btn-line" data-act="s-close">닫기</button><button class="btn btn-ink" type="submit">저장</button>')
+        : foot('<button type="button" class="btn btn-quiet danger" data-act="s-del">지우기</button>', '<button type="button" class="btn btn-line" data-act="s-close">닫기</button><button class="btn btn-ink" type="submit">저장</button>')}
     </form>`;
   },
 
@@ -181,7 +211,7 @@ const VIEW = {
     const d = c.ctx.date;
     const all = M.itemsOn(d).filter((i) => i.type !== 'event');
     const done = all.filter((i) => i.done);
-    const left = all.filter((i) => !i.done);
+    const left = all.filter((i) => !i.done && !i.master);
     const nx = ymd(M.nextWorkday(d));
     const D = parse(d);
     const isSun = dow(D) === LORDS_DAY;
@@ -345,6 +375,10 @@ const VIEW = {
 };
 
 const addDaysStr = (d, n) => ymd(addDays(parse(d), n));
+function quickDate(d) {
+  const t = C.today();
+  return d.when === 'today' ? ymd(t) : d.when === 'tomorrow' ? ymd(addDays(t, 1)) : d.when === 'date' ? (d.date || ymd(t)) : null;
+}
 
 // ───────── 동작 ─────────
 export function sheetAct(act, el) {
@@ -356,7 +390,7 @@ export function sheetAct(act, el) {
     case 's-next': harvest(); c.step = c.type === 'close' && c.step === 0 && !hasLeft(c) ? 2 : c.step + 1; render(); return;
     case 's-back': harvest(); c.step = c.type === 'close' && c.step === 2 && !hasLeft(c) ? 0 : Math.max(0, c.step - 1); render(); return;
     case 's-again': c.ctx.again = true; INIT[c.type](c); c.step = 0; render(); return;
-    case 's-toggle': { const i = S.get(el.dataset.id); if (i) S.patch(i.id, { done: !i.done, doneAt: !i.done ? Date.now() : null }); harvest(); render(); return; }
+    case 's-toggle': M.toggleDone(el.dataset.id); harvest(); render(); return;
     case 's-move': harvest(); c.draft.moves[el.dataset.id] = el.dataset.val; render(); return;
     case 's-ib': harvest(); c.draft.ib[el.dataset.id] = el.dataset.val; render(); return;
     case 's-day': { harvest(); const v = Number(el.dataset.val); const ds = c.draft.days.map(Number); c.draft.days = ds.includes(v) ? ds.filter((x) => x !== v) : [...ds, v].sort(); render(); return; }
@@ -366,12 +400,13 @@ export function sheetAct(act, el) {
     case 's-place': harvest(); place(c, el.dataset.to); return;
     case 's-edit': openSheet('item', { id: el.dataset.id }); return;
     case 's-del': return del(c);
+    case 's-skip': M.skipOccurrence(c.ctx.id); toast(`${fmtDate(parse(c.occ), false)}만 뺐습니다`); closeSheet(); return;
     case 's-finish': harvest(); return c.type === 'close' ? finishClose(c) : finishWeek(c);
     case 's-dismiss': { const st = S.settings(); S.saveSettings({ ...st, dismissed: { ...(st.dismissed || {}), [el.dataset.key]: true } }); closeSheet(); return; }
   }
 }
 
-function hasLeft(c) { return M.itemsOn(c.ctx.date).some((i) => i.type !== 'event' && !i.done); }
+function hasLeft(c) { return M.itemsOn(c.ctx.date).some((i) => i.type !== 'event' && !i.done && !i.master); }
 
 export function sheetSubmit(form) {
   if (!cur) return;
@@ -402,9 +437,12 @@ function saveQuick(d) {
   }
   if (f.date) {
     f.type = d.kind;
+    const rep = buildRepeat(d, f.date);
+    if (rep) f.repeat = rep;
     if (d.start) { f.start = d.start; if (d.end && d.end > d.start) f.end = d.end; if (st.notify.eventLead !== '' && st.notify.eventLead != null) f.remind = Number(st.notify.eventLead); }
   }
   M.newItem(f);
+  if (!where && f.repeat) where = `${M.repeatText({ ...f, start0: null })}${f.start ? ` ${f.start}` : ''} 일정으로 담았습니다`;
   if (!where) where = f.date ? `${dayLabel(f.date)}${f.start ? ` ${f.start}` : ''}에 담았습니다` : f.week ? '이번 주 목록에 담았습니다' : '모음에 담았습니다';
   toast(where);
   closeSheet();
@@ -431,7 +469,10 @@ function saveItem(c, d) {
   else if (p.date) p.week = null;
   else p.week = c.draft.week || null;
   if (p.date || p.week) p.someday = false;
-  S.patch(c.ctx.id, p);
+  if (d.rep && !p.date) p.date = c.occ || todayStr();
+  p.repeat = buildRepeat(d, p.date);
+  if (p.repeat) { p.pin = null; p.week = null; }
+  S.patch(c.mid || c.ctx.id, p);
   toast('저장했습니다');
   closeSheet();
 }
@@ -450,7 +491,7 @@ function saveRhythm(d) {
 }
 
 function del(c) {
-  if (c.type === 'item') { S.remove(c.ctx.id); toast('지웠습니다'); closeSheet(); }
+  if (c.type === 'item') { S.remove(c.mid || c.ctx.id); toast(c.occ ? '반복 일정을 모두 지웠습니다' : '지웠습니다'); closeSheet(); }
   else if (c.type === 'rhythm' && c.draft.id) { S.remove(c.draft.id); toast('지웠습니다'); closeSheet(); }
 }
 
@@ -482,7 +523,7 @@ function finishClose(c) {
   const d = c.ctx.date;
   const D = parse(d);
   const all = M.itemsOn(d).filter((i) => i.type !== 'event');
-  const left = all.filter((i) => !i.done);
+  const left = all.filter((i) => !i.done && !i.master);
   const nx = ymd(M.nextWorkday(d));
   const wk = ymd(monday(parse(nx)));
   const counts = { next: 0, week: 0, inbox: 0, delegate: 0, drop: 0 };
