@@ -7,6 +7,7 @@ import { initSheets, openSheet, closeSheet, isOpen, sheetAct, sheetSubmit } from
 import { signIn, signUp, signOut, onAuth, signedIn } from './supa.js';
 import { enablePush, sendTest, queueReminders, syncReminders, pushState } from './push.js';
 import { toast, ICON } from './ui.js';
+import { gcalStatus, gcalConnect, gcalSync, gcalDisconnect, queueGcal, gcalOn } from './gcal.js';
 import { queueICS, syncICS, createICSKey, disableICS, icsKey, icsOn, icsUrl } from './calendar.js';
 import { queueWidget, syncWidget, createWidgetKey, disableWidget, loadScript, fillScript, widgetKey, widgetOn } from './widget.js';
 
@@ -20,6 +21,7 @@ let route = parseHash();
 let lastMain = '#/today';
 let showSomeday = false;
 let yearSel = null;
+let lastGcal = '';
 const drawnYears = new Set();
 const sabbathOpen = new Set();
 
@@ -55,6 +57,7 @@ function render() {
     html = V.viewInbox(showSomeday);
   } else if (r.name === 'settings') {
     html = V.viewSettings(S.syncState);
+    if (signedIn()) gcalStatus().then((st) => { if (st && route.name === 'settings' && JSON.stringify(st) !== lastGcal) { lastGcal = JSON.stringify(st); render(); } }).catch(() => {});
   } else { go('#/today'); return; }
 
   // 입력 중이던 칸을 지킨다
@@ -86,6 +89,14 @@ function onRoute() {
   render();
   // 알림에서 들어온 경우
   const p = route.params;
+  if (p.get('gcal')) {
+    const ok = p.get('gcal') === 'ok';
+    history.replaceState(null, '', '#/settings'); route = parseHash();
+    toast(ok ? '구글 캘린더와 연결했습니다' : (p.get('m') || '연결하지 못했습니다'));
+    gcalStatus(true).then(() => { render(); if (ok) S.sync().catch(() => {}); }).catch(() => {});
+    render();
+    return;
+  }
   if (p.get('close') === '1') { history.replaceState(null, '', '#/today'); route = parseHash(); render(); openSheet('close', { date: C.ymd(new Date()) }); }
   else if (p.get('preview') === '1') { history.replaceState(null, '', '#/week'); route = parseHash(); render(); openSheet('weekly', { week: C.ymd(C.monday(new Date())) }); }
 }
@@ -188,6 +199,24 @@ document.addEventListener('click', async (e) => {
       S.saveSettings({ ...st, ics: { ...cur, [k]: !cur[k] } });
       break;
     }
+    case 'gcal-connect': {
+      el.disabled = true;
+      try { await gcalConnect(); } catch (err) { toast(err.message || '연결을 시작하지 못했습니다'); el.disabled = false; }
+      break;
+    }
+    case 'gcal-sync': {
+      el.disabled = true;
+      try { const r = await gcalSync(); await gcalStatus(true); toast(r && r.busy ? '이미 맞추는 중입니다' : '구글 캘린더와 맞췄습니다'); }
+      catch (err) { toast(err.message); }
+      render();
+      break;
+    }
+    case 'gcal-off': {
+      if (!confirmReplace('연결을 끊으려면 한 번 더 누르세요. 이미 맞춘 일정은 양쪽에 남습니다')) break;
+      try { await gcalDisconnect(); toast('구글 캘린더 연결을 끊었습니다'); } catch (err) { toast(err.message); }
+      render();
+      break;
+    }
     case 'ics-off': await disableICS(); toast('캘린더 구독을 껐습니다'); render(); break;
     case 'export': {
       const blob = new Blob([S.exportAll()], { type: 'application/json' });
@@ -281,20 +310,22 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen()
 tabs.querySelector('.fab').innerHTML = ICON.plus;
 S.seedIfEmpty();
 S.subscribe(() => { render(); queueReminders(); queueWidget(); queueICS(); });
+S.onLocalEdit(() => queueGcal());
 onAuth(() => { render(); if (signedIn()) { S.sync().catch(() => {}); queueReminders(1000); queueWidget(2000); queueICS(3000); } });
 window.addEventListener('hashchange', onRoute);
 onRoute();
 
-if (signedIn()) S.sync().catch(() => {}).finally(() => { queueReminders(1500); if (widgetOn()) syncWidget().catch(() => {}); if (icsOn()) syncICS().catch(() => {}); });
+if (signedIn()) S.sync().catch(() => {}).finally(() => { queueReminders(1500); if (widgetOn()) syncWidget().catch(() => {}); if (icsOn()) syncICS().catch(() => {}); gcalStatus().then(() => { if (gcalOn()) queueGcal(500); }).catch(() => {}); });
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   render();
-  if (signedIn()) S.sync().catch(() => {}).finally(() => { if (pushState() === 'on') syncReminders(); if (widgetOn()) syncWidget().catch(() => {}); if (icsOn()) syncICS().catch(() => {}); });
+  if (signedIn()) S.sync().catch(() => {}).finally(() => { if (pushState() === 'on') syncReminders(); if (widgetOn()) syncWidget().catch(() => {}); if (icsOn()) syncICS().catch(() => {}); if (gcalOn()) queueGcal(500); });
 });
 
 // 지금 선과 날짜 바뀜
 setInterval(() => {
+  if (document.visibilityState === 'visible' && signedIn()) S.sync().catch(() => {});
   if (isOpen() || document.visibilityState !== 'visible') return;
   const ae = document.activeElement;
   if (ae && app.contains(ae) && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) return;

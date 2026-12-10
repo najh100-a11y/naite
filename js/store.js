@@ -10,6 +10,10 @@ try { const raw = localStorage.getItem(KEY); if (raw) db = { ...db, ...JSON.pars
 const listeners = new Set();
 export const subscribe = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 let emitTimer = null;
+// 사용자가 직접 고친 때만 알린다(서버에서 받아 온 변경은 빼고)
+const editListeners = new Set();
+export const onLocalEdit = (fn) => { editListeners.add(fn); return () => editListeners.delete(fn); };
+const edited = (kind) => editListeners.forEach((fn) => fn(kind));
 function emit() { clearTimeout(emitTimer); emitTimer = setTimeout(() => listeners.forEach((fn) => fn()), 0); }
 
 let saveTimer = null;
@@ -38,7 +42,7 @@ export function put(kind, data, id) {
   const { id: _drop, ...clean } = data;
   db.records[id] = { id, kind, data: clean, updated_at: new Date().toISOString(), deleted: false };
   db.dirty[id] = true;
-  persist(); emit(); queueSync();
+  persist(); emit(); queueSync(); edited();
   return id;
 }
 
@@ -54,7 +58,7 @@ export function remove(id) {
   r.deleted = true;
   r.updated_at = new Date().toISOString();
   db.dirty[id] = true;
-  persist(); emit(); queueSync();
+  persist(); emit(); queueSync(); edited();
 }
 
 // 설정

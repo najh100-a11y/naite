@@ -8,6 +8,7 @@ import { signedIn, getSession } from './supa.js';
 import { pushState, isIOS, isStandalone } from './push.js';
 import { widgetKey } from './widget.js';
 import { icsKey, icsUrl, icsOptions } from './calendar.js';
+import { gcalCached } from './gcal.js';
 
 const { ymd, parse, addDays, dow, monday, fmtDate, toMin, fromMin, durText, SABBATH, LORDS_DAY } = C;
 
@@ -43,6 +44,7 @@ function itemMeta(i, opts = {}) {
   if (opts.time && i.start) bits.push(i.start);
   if (i.area) bits.push(i.area);
   if (i.delegate) bits.push(`${i.delegate.to}에게 맡김`);
+  if (i.gcal && i.gcal.origin === 'google') bits.push('구글');
   return bits.join(', ');
 }
 
@@ -490,16 +492,30 @@ export function viewSettings(syncInfo) {
   html += `</section>`;
 
   html += `<section class="set-group"><h2>구글 캘린더</h2>`;
-  if (!signedIn()) html += `<p class="set-note">로그인하면 나이테의 일정을 구글 캘린더나 아이폰 캘린더에서 구독할 수 있습니다.</p>`;
-  else if (!icsKey()) html += `<div class="set-row"><span class="k">구독 주소 만들기</span><button class="btn btn-ink" style="padding:8px 14px" data-act="ics-create">만들기</button></div>
-    <p class="set-note">나이테에서 적고 고친 일정이 구글 캘린더로 넘어갑니다. 구글 캘린더에서 고친 것은 나이테로 오지 않습니다.</p>`;
+  const gs = gcalCached();
+  if (!signedIn()) html += `<p class="set-note">로그인하면 구글 캘린더와 양쪽으로 맞출 수 있습니다.</p>`;
+  else if (gs && gs.connected) {
+    const when = gs.pulled_at ? new Date(gs.pulled_at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '아직';
+    html += `<div class="set-row"><span class="k"><span class="status-dot ${gs.last_error ? 'err' : 'ok'}"></span>${esc(gs.email || '구글 계정')}</span><button class="v" data-act="gcal-sync">지금 맞추기</button></div>
+      <div class="set-row"><span class="k">마지막으로 맞춘 때</span><span class="v">${esc(when)}</span></div>
+      ${gs.last_error ? `<p class="set-note danger">${esc(gs.last_error)}</p>` : ''}
+      <p class="set-note">나이테의 일정과 구글 기본 캘린더의 일정이 양쪽으로 맞춰집니다. 할 일과 리듬은 나이테에만 남습니다. 나이테에서 바꾼 것은 몇 초 안에 구글로 가고, 구글에서 바꾼 것은 대개 1~2분, 늦어도 10분 안에 나이테에 들어옵니다. 반복 일정은 나이테에서 고친 것을 기준으로 합니다.</p>
+      <div class="set-row"><span class="k">연결 끊기</span><button class="v danger" data-act="gcal-off">끊기</button></div>`;
+  } else {
+    html += `<div class="set-row"><span class="k">구글 계정과 양쪽으로 맞추기</span><button class="btn btn-ink" style="padding:8px 14px" data-act="gcal-connect">연결</button></div>
+      <p class="set-note">처음 연결하면 나이테에 적은 일정이 구글 캘린더로 올라가고, 구글 캘린더의 일정(지난 30일부터 앞으로 1년 남짓)이 나이테로 들어옵니다.${gs && gs.ready === false ? ' 구글 앱 등록을 마치면 연결할 수 있습니다.' : ''}</p>`;
+  }
+  html += `</section><section class="set-group"><h2>캘린더 구독 주소</h2>`;
+  if (!signedIn()) html += `<p class="set-note">로그인하면 아이폰 캘린더 같은 다른 캘린더에서 나이테 일정을 구독할 수 있습니다.</p>`;
+  else if (!icsKey()) html += `<div class="set-row"><span class="k">구독 주소 만들기</span><button class="btn btn-quiet" data-act="ics-create">만들기</button></div>
+    <p class="set-note">아이폰 캘린더 같은 다른 캘린더에서 나이테 일정을 볼 수 있는 한쪽 방향 주소입니다. 구글 캘린더와는 위의 연결을 쓰세요.</p>`;
   else {
     const o = icsOptions();
     const url = icsUrl();
     const sw2 = (key, on, label) => `<div class="set-row"><span class="k">${label}</span><button class="switch${on ? ' on' : ''}" data-act="ics-opt" data-key="${key}" role="switch" aria-checked="${on}"></button></div>`;
     html += `<label class="field" style="margin-top:4px"><span>구독 주소</span><input readonly value="${attr(url)}" onfocus="this.select()" style="font-size:13px"></label>
       <div class="btn-row" style="margin:14px 0 6px"><button class="btn btn-ink" data-act="ics-copy">주소 복사</button><a class="btn btn-line" href="${attr(url.replace(/^https:/, 'webcal:'))}">아이폰 캘린더에 구독</a></div>
-      <p class="set-note">구글 캘린더에는 컴퓨터 브라우저에서 넣습니다. calendar.google.com에서 왼쪽 ‘다른 캘린더’ 옆 +를 누르고 ‘URL로 추가’에 이 주소를 붙여 넣으세요. 휴대폰 구글 캘린더 앱에는 이 메뉴가 없습니다. 구독한 캘린더를 다시 읽어 가는 간격은 구글이 정하기 때문에, 고친 내용이 구글 캘린더에 보이기까지 몇 시간에서 하루쯤 걸릴 수 있습니다.</p>
+      <p class="set-note">구글 캘린더와 양쪽으로 연결했다면 구글 캘린더에는 이 주소를 넣지 마세요. 같은 일정이 두 번 보입니다.</p>
       <div style="margin-top:8px">${sw2('church', o.church, '교회 일정과 주일 설교 본문')}${sw2('tasks', o.tasks, '시간을 정하지 않은 할 일')}${sw2('rhythms', o.rhythms, '리듬(개인예배 같은 시간)')}</div>
       <div class="set-row"><span class="k">주소 바꾸기</span><button class="v" data-act="ics-create">새 주소 만들기</button></div>
       <div class="set-row"><span class="k">구독 끄기</span><button class="v danger" data-act="ics-off">끄기</button></div>

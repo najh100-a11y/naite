@@ -160,7 +160,7 @@ const VIEW = {
         <label class="field"><span>알림</span><select name="d.remind">${[['', '없음'], ['0', '시작할 때'], ['5', '5분 전'], ['10', '10분 전'], ['30', '30분 전'], ['60', '1시간 전'], ['1440', '하루 전']].map(([v, t]) => `<option value="${v}"${d.remind === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
         ${d.type !== 'event' ? `<label class="field"><span>걸릴 시간</span><select name="d.dur">${durs.map(([v, t]) => `<option value="${v}"${d.dur === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>` : '<span></span>'}
       </div>
-      ${repeatFields(d, d.date)}
+      ${d.gcal && d.gcal.origin === 'google' ? '<p class="mini">구글 캘린더에서 온 일정입니다. 반복은 구글 캘린더에서 정합니다.</p>' : repeatFields(d, d.date)}
       ${d.type !== 'event' && !d.rep ? `<div class="chip-label">붙잡기</div><div class="chips">${chip('pin', '', '없음', !d.pin)}${chip('pin', 'day', '오늘의 셋', d.pin === 'day')}${chip('pin', 'week', '이번 주의 셋', d.pin === 'week')}${chip('evening', d.evening ? '' : '1', '저녁에', !!d.evening)}</div>
       <label class="field"><span>언제, 어디서</span><input name="d.ifthen" value="${dv('ifthen')}" placeholder="예: 수요일 오전, 서재에서"></label>` : ''}
       <div class="chip-label">영역</div><div class="chips">${AREAS.map((a) => chip('area', d.area === a ? '' : a, a, d.area === a)).join('')}</div>

@@ -100,3 +100,19 @@ export async function rest(path, { method = 'GET', body, prefer } = {}) {
   const t = await res.text();
   return t ? JSON.parse(t) : null;
 }
+
+// 서버 함수 부르기(로그인한 사용자 표를 붙여서)
+export async function callFn(path, body) {
+  const token = await freshToken();
+  if (!token) throw new Error('로그인이 필요합니다.');
+  const res = await fetch(`${SUPA_URL}/functions/v1/${path}`, {
+    method: 'POST',
+    headers: { apikey: SUPA_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  });
+  const t = await res.text();
+  let j = null;
+  try { j = t ? JSON.parse(t) : null; } catch (e) { j = { error: t.slice(0, 160) }; }
+  if (!res.ok) throw new Error((j && j.error) || `서버 ${res.status}`);
+  return j;
+}
