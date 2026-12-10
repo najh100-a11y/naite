@@ -9,8 +9,8 @@
 // 동기화 대상: 나이테의 '일정'(type=event)과 구글 기본 캘린더의 일정. 할 일과 리듬은 나이테에만 둔다.
 
 const BASE = Deno.env.get("SUPABASE_URL")!;
-const CLIENT_ID = Deno.env.get("GOOGLE_CLIENT_ID") ?? "";
-const CLIENT_SECRET = Deno.env.get("GOOGLE_CLIENT_SECRET") ?? "";
+let CLIENT_ID = Deno.env.get("GOOGLE_CLIENT_ID") ?? "";
+let CLIENT_SECRET = Deno.env.get("GOOGLE_CLIENT_SECRET") ?? "";
 const REDIRECT = `${BASE}/functions/v1/planner-gcal/callback`;
 const HOOK = `${BASE}/functions/v1/planner-gcal/hook`;
 const APP_URL = "https://najh100-a11y.github.io/naite/";
@@ -344,8 +344,17 @@ async function cronKey(): Promise<string> {
   return rows?.[0]?.value ?? "";
 }
 
+// 구글 클라이언트 정보: 함수 비밀값이 없으면 planner_secrets(서버 키로만 읽히는 표)에서 읽는다
+async function loadConfig() {
+  if (CLIENT_ID && CLIENT_SECRET) return;
+  const rows: { name: string; value: string }[] = await db("planner_secrets?name=in.(google_client_id,google_client_secret)&select=name,value");
+  CLIENT_ID = CLIENT_ID || (rows.find((r) => r.name === "google_client_id")?.value ?? "");
+  CLIENT_SECRET = CLIENT_SECRET || (rows.find((r) => r.name === "google_client_secret")?.value ?? "");
+}
+
 // ───────── 길잡이 ─────────
 Deno.serve(async (req) => {
+  await loadConfig().catch((e) => console.error("config", e));
   const url = new URL(req.url);
   const route = url.pathname.split("/").filter(Boolean).pop() ?? "";
   if (req.method === "OPTIONS") return json({});
