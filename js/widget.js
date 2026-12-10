@@ -8,7 +8,8 @@ const KEY = 'naite.widgetKey';
 const HASH = 'naite.widgetHash';
 const { ymd, addDays, dow, monday, SABBATH, LORDS_DAY } = C;
 
-export const widgetKey = () => localStorage.getItem(KEY);
+const keysRec = () => { const k = S.get('keys'); if (!k) return {}; const { id, ...rest } = k; return rest; };
+export const widgetKey = () => keysRec().widget || localStorage.getItem(KEY);
 export const widgetOn = () => signedIn() && !!widgetKey();
 
 async function sha256hex(s) {
@@ -89,6 +90,7 @@ export async function createWidgetKey() {
   });
   localStorage.setItem(KEY, key);
   localStorage.removeItem(HASH);
+  S.put('keys', { ...keysRec(), widget: key }, 'keys');
   return key;
 }
 
@@ -97,6 +99,7 @@ export async function disableWidget() {
   if (uid) await rest(`planner_widget?user_id=eq.${uid}`, { method: 'DELETE', prefer: 'return=minimal' }).catch(() => {});
   localStorage.removeItem(KEY);
   localStorage.removeItem(HASH);
+  S.put('keys', { ...keysRec(), widget: null }, 'keys');
 }
 
 // 위젯 스크립트: 저장소의 widget/naite-widget.js에 열쇠와 주소를 채워 넣는다

@@ -141,16 +141,22 @@ export function saveSermonText(sunday, text, title) {
 }
 
 // 오늘이 속한 설교 주간과 오늘 차례인 단계
+// 설교 주간: 토요일부터 다음 주일 설교를 준비한다. 토요일 0, 주일 1, 월요일 2 … 금요일 6 순서로 센다
+const SAT = 5;
+const cyclePos = (w) => (w - SAT + 7) % 7;
 export function sermonWeek(date) {
   const d = typeof date === 'string' ? parse(date) : date;
-  if (dow(d) === SABBATH) return null;
-  const sun = ymd(sermonSunday(d));
+  const w = dow(d);
+  if (w === SABBATH) return null;
+  const sun = w === SAT ? ymd(addDays(d, 8)) : ymd(sermonSunday(d));
   const s = sermonFor(sun);
   if (!s) return null;
   const done = STAGES.filter((st) => s.stages[st.key]).length;
-  const todays = STAGES.filter((st) => st.dow === dow(d));
-  const behind = STAGES.filter((st) => st.dow < dow(d) && !s.stages[st.key]);
-  return { sunday: sun, sermon: s, done, total: STAGES.length, todays, behind };
+  const sunday = w === LORDS_DAY;
+  const todays = sunday ? [] : STAGES.filter((st) => st.dow === w);
+  const behind = sunday ? [] : STAGES.filter((st) => cyclePos(st.dow) < cyclePos(w) && !s.stages[st.key]);
+  const tomorrow = w === SAT ? sermonFor(ymd(addDays(d, 1))) : null;
+  return { sunday: sun, sermon: s, done, total: STAGES.length, todays, behind, tomorrow };
 }
 
 // 남은 시간과 잡아 둔 일: 07~22시 안에서 일정과 리듬을 뺀 시간

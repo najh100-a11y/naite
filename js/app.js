@@ -7,6 +7,7 @@ import { initSheets, openSheet, closeSheet, isOpen, sheetAct, sheetSubmit } from
 import { signIn, signUp, signOut, onAuth, signedIn } from './supa.js';
 import { enablePush, sendTest, queueReminders, syncReminders, pushState } from './push.js';
 import { toast, ICON } from './ui.js';
+import { queueICS, syncICS, createICSKey, disableICS, icsKey, icsOn, icsUrl } from './calendar.js';
 import { queueWidget, syncWidget, createWidgetKey, disableWidget, loadScript, fillScript, widgetKey, widgetOn } from './widget.js';
 
 const app = document.getElementById('app');
@@ -167,6 +168,27 @@ document.addEventListener('click', async (e) => {
       break;
     }
     case 'widget-off': await disableWidget(); toast('위젯을 껐습니다'); render(); break;
+    case 'ics-create': {
+      if (icsKey() && !confirmReplace('예전 구독 주소는 멈춥니다. 바꾸려면 한 번 더 누르세요')) break;
+      el.disabled = true;
+      try { await createICSKey(); toast('구독 주소를 만들었습니다'); } catch (err) { toast(err.message || '만들지 못했습니다'); }
+      render();
+      break;
+    }
+    case 'ics-copy': {
+      const url = icsUrl();
+      try { await navigator.clipboard.writeText(url); toast('구독 주소를 복사했습니다'); }
+      catch (e) { openSheet('text', { title: '구독 주소', lead: '아래 칸을 길게 눌러 전체 선택한 뒤 복사하세요.', body: url }); }
+      break;
+    }
+    case 'ics-opt': {
+      const st = S.settings();
+      const k = el.dataset.key;
+      const cur = { church: true, rhythms: false, tasks: false, ...(st.ics || {}) };
+      S.saveSettings({ ...st, ics: { ...cur, [k]: !cur[k] } });
+      break;
+    }
+    case 'ics-off': await disableICS(); toast('캘린더 구독을 껐습니다'); render(); break;
     case 'export': {
       const blob = new Blob([S.exportAll()], { type: 'application/json' });
       const a = document.createElement('a');
@@ -245,10 +267,10 @@ async function copyAsync(p) {
 }
 // 열쇠를 바꾸면 예전 위젯이 멈춘다는 것을 한 번 묻는다(시트 대신 기본 확인창은 쓰지 않는다)
 let replaceArmed = 0;
-function confirmReplace() {
+function confirmReplace(msg = '예전 위젯 스크립트는 멈춥니다. 바꾸려면 한 번 더 누르세요') {
   if (Date.now() - replaceArmed < 5000) return true;
   replaceArmed = Date.now();
-  toast('예전 위젯 스크립트는 멈춥니다. 바꾸려면 한 번 더 누르세요');
+  toast(msg);
   return false;
 }
 
@@ -258,17 +280,17 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen()
 // ───────── 시작 ─────────
 tabs.querySelector('.fab').innerHTML = ICON.plus;
 S.seedIfEmpty();
-S.subscribe(() => { render(); queueReminders(); queueWidget(); });
-onAuth(() => { render(); if (signedIn()) { S.sync().catch(() => {}); queueReminders(1000); queueWidget(2000); } });
+S.subscribe(() => { render(); queueReminders(); queueWidget(); queueICS(); });
+onAuth(() => { render(); if (signedIn()) { S.sync().catch(() => {}); queueReminders(1000); queueWidget(2000); queueICS(3000); } });
 window.addEventListener('hashchange', onRoute);
 onRoute();
 
-if (signedIn()) S.sync().catch(() => {}).finally(() => { queueReminders(1500); if (widgetOn()) syncWidget().catch(() => {}); });
+if (signedIn()) S.sync().catch(() => {}).finally(() => { queueReminders(1500); if (widgetOn()) syncWidget().catch(() => {}); if (icsOn()) syncICS().catch(() => {}); });
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   render();
-  if (signedIn()) S.sync().catch(() => {}).finally(() => { if (pushState() === 'on') syncReminders(); if (widgetOn()) syncWidget().catch(() => {}); });
+  if (signedIn()) S.sync().catch(() => {}).finally(() => { if (pushState() === 'on') syncReminders(); if (widgetOn()) syncWidget().catch(() => {}); if (icsOn()) syncICS().catch(() => {}); });
 });
 
 // 지금 선과 날짜 바뀜

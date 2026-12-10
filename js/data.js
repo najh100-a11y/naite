@@ -791,13 +791,14 @@ export const GOALS = [
  }
 ];
 
+// 설교 준비 주기: 토요일에 다음 주일 설교의 주해를 시작하고(주일 사역, 월요일 안식), 목요일에 집필한다
 export const STAGES = [
- { key: 'exegesis', name: '주해', dow: 1 },
- { key: 'theme', name: '주제와 문제의식', dow: 2 },
- { key: 'structure', name: '구조와 번역', dow: 3 },
- { key: 'draft', name: '집필', dow: 4 },
- { key: 'polish', name: '구어체 다듬기', dow: 5 },
- { key: 'bulletin', name: '주보 개요와 나눔 질문', dow: 5 },
+ { key: 'exegesis', name: '주해', dow: 5 },
+ { key: 'theme', name: '주제와 문제의식', dow: 1 },
+ { key: 'structure', name: '구조와 번역', dow: 2 },
+ { key: 'draft', name: '집필', dow: 3 },
+ { key: 'polish', name: '구어체 다듬기', dow: 4 },
+ { key: 'bulletin', name: '주보 개요와 나눔 질문', dow: 4 },
 ];
 
 export const AREAS = ['목회', '하나복', '공부', '가정', '살림', '몸과 영성'];
