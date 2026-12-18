@@ -21,6 +21,9 @@ let route = parseHash();
 let lastMain = '#/today';
 let showSomeday = false;
 let yearSel = null;
+let monthSel = C.ymd(new Date());
+const yearModeKey = 'naite.yearMode';
+const yearMode = () => { try { return localStorage.getItem(yearModeKey) === 'ring' ? 'ring' : 'table'; } catch (e) { return 'table'; } };
 let lastGcal = '';
 const drawnYears = new Set();
 const sabbathOpen = new Set();
@@ -48,11 +51,17 @@ function render() {
     const m = C.ymd(C.monday(r.arg ? C.parse(r.arg) : now));
     if (r.arg && m !== C.ymd(C.monday(now))) seasonDate = C.addDays(C.parse(m), 3);
     html = V.viewWeek(m, now);
+  } else if (r.name === 'month') {
+    const ym = /^\d{4}-\d{2}$/.test(r.arg || '') ? r.arg : C.ymd(now).slice(0, 7);
+    seasonDate = C.parse(`${ym}-15`);
+    html = V.viewMonth(ym, monthSel, now);
   } else if (r.name === 'year') {
-    const y = Number(r.arg) || now.getFullYear();
-    const draw = !drawnYears.has(y) && !reduceMotion;
-    drawnYears.add(y);
-    html = V.viewYear(y, yearSel, now, draw);
+    // 12월에는 다음 해 계획을 먼저 연다
+    const y = Number(r.arg) || (now.getMonth() === 11 ? now.getFullYear() + 1 : now.getFullYear());
+    const mode = yearMode();
+    const draw = mode === 'ring' && !drawnYears.has(y) && !reduceMotion;
+    if (mode === 'ring') drawnYears.add(y);
+    html = V.viewYear(y, yearSel, now, draw, mode);
   } else if (r.name === 'inbox') {
     html = V.viewInbox(showSomeday);
   } else if (r.name === 'settings') {
@@ -71,7 +80,7 @@ function render() {
 
   const lit = C.liturgy(seasonDate);
   document.documentElement.dataset.season = lit.color;
-  bg.textContent = r.name === 'settings' ? '' : r.name === 'year' ? '나이테' : C.dayWord(seasonDate);
+  bg.textContent = r.name === 'settings' ? '' : r.name === 'year' ? '나이테' : r.name === 'month' ? (lit.word || C.seasonOf(seasonDate)?.word || '') : C.dayWord(seasonDate);
   tabs.querySelectorAll('.tab').forEach((t) => {
     const on = t.dataset.tab === r.name;
     t.classList.toggle('on', on);
@@ -84,7 +93,12 @@ function onRoute() {
   const prev = route;
   route = parseHash();
   if (route.name !== 'settings') lastMain = location.hash.split('?')[0] || '#/today';
-  if (prev.name !== route.name || prev.arg !== route.arg) { yearSel = route.name === 'year' && prev.name === 'year' ? yearSel : null; window.scrollTo(0, 0); }
+  if (prev.name !== route.name || prev.arg !== route.arg) {
+    yearSel = route.name === 'year' && prev.name === 'year' ? yearSel : null;
+    // 달을 옮기면 고른 날을 비우고, 이번 달이면 오늘을 고른다
+    if (route.name === 'month') { const td = C.ymd(new Date()); monthSel = !route.arg || route.arg === td.slice(0, 7) ? td : null; }
+    window.scrollTo(0, 0);
+  }
   if (isOpen()) closeSheet();
   render();
   // 알림에서 들어온 경우
@@ -122,6 +136,7 @@ document.addEventListener('click', async (e) => {
       const ctx = {};
       if (route.name === 'today') ctx.date = route.arg || C.ymd(new Date());
       else if (route.name === 'week') ctx.where = 'week';
+      else if (route.name === 'month' && monthSel) ctx.date = monthSel;
       else if (route.name === 'inbox' || route.name === 'year') ctx.where = 'inbox';
       openSheet('quick', ctx);
       break;
@@ -141,6 +156,18 @@ document.addEventListener('click', async (e) => {
       break;
     }
     case 'toggle-someday': showSomeday = !showSomeday; render(); break;
+    case 'msel': {
+      monthSel = monthSel === el.dataset.date ? null : el.dataset.date;
+      render();
+      const pk = monthSel && app.querySelector('.mpeek');
+      if (pk) { const top = pk.getBoundingClientRect().top; if (top > window.innerHeight - 150) window.scrollBy({ top: top - window.innerHeight + 260, behavior: reduceMotion ? 'auto' : 'smooth' }); }
+      break;
+    }
+    case 'ymode': {
+      try { localStorage.setItem(yearModeKey, el.dataset.mode); } catch (e) { /* 사생활 보호 모드 */ }
+      render();
+      break;
+    }
     case 'enable-push': {
       el.disabled = true;
       try {
@@ -329,7 +356,7 @@ setInterval(() => {
   if (isOpen() || document.visibilityState !== 'visible') return;
   const ae = document.activeElement;
   if (ae && app.contains(ae) && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) return;
-  if (route.name === 'today' || route.name === 'week') render();
+  if (route.name === 'today' || route.name === 'week' || route.name === 'month') render();
 }, 60000);
 
 if ('serviceWorker' in navigator) {

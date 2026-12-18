@@ -291,6 +291,170 @@ export function viewWeek(mstr, nowDate) {
   return html;
 }
 
+// ───────── 달 ─────────
+const litColor = (d) => COLOR_VAR[C.liturgy(parse(d)).color];
+const md = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+const byTime = (a, b) => (a.start || '99').localeCompare(b.start || '99') || (a.created || 0) - (b.created || 0);
+const multiDay = (i) => !!(i.date && i.endDate && i.endDate > i.date);
+const DOW_HEAD = ['월', '화', '수', '목', '금', '토', '주일'];
+
+// 여러 날에 걸친 일: 기간이 있는 교회 일정과 며칠짜리 일정
+function spansIn(a, b) {
+  const out = [];
+  for (const e of CHURCH) if (e.end && e.end >= a && e.date <= b) out.push({ start: e.date, end: e.end, title: e.title });
+  for (const i of M.items((x) => multiDay(x) && x.endDate >= a && x.date <= b)) out.push({ start: i.date, end: i.endDate, title: i.title });
+  return out;
+}
+
+// 달력 한 칸에 적을 줄: 주일 본문, 절기, 공휴일, 교회 일정, 내 일정, 할 일 순
+function cellLines(d) {
+  const D = parse(d), out = [];
+  const k = C.keyDay(D);
+  if (k) out.push({ c: 'key', t: k, color: litColor(d) });
+  if (dow(D) === LORDS_DAY) {
+    const s = M.sermonFor(d);
+    const t = s ? (s.text ? C.shortRef(s.text) : s.title || s.series || '') : '';
+    if (t) out.push({ c: 'sermon', t });
+  }
+  const h = C.holidayOf(d);
+  if (h && h !== k) out.push({ c: 'hol', t: h });
+  for (const e of C.churchOn(d)) if (!e.end) out.push({ c: 'church', t: e.title });
+  const its = M.itemsOn(d).filter((i) => !multiDay(i));
+  for (const i of its.filter((i) => i.type === 'event').sort(byTime)) out.push({ c: 'ev', t: i.title, done: i.done });
+  for (const r of M.rhythmsOn(d).filter((r) => r.freq === 'monthly')) out.push({ c: 'ev', t: r.title });
+  for (const i of its.filter((i) => i.type !== 'event' && !i.done).sort(byTime)) out.push({ c: 'task', t: i.title });
+  return out;
+}
+
+const drow = (d, title, sub, meta, open = '', cls = '') => `<li class="row drow${cls ? ` ${cls}` : ''}"><div class="meta num">${md(d)}</div>${open ? `<button class="body open" ${open}>` : '<div class="body">'}<div class="title">${esc(title)}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}${open ? '</button>' : '</div>'}<div class="meta">${esc(meta || '')}</div></li>`;
+
+export function viewMonth(ym, sel, nowDate) {
+  const [Y, Mo] = ym.split('-').map(Number);
+  const first = new Date(Y, Mo - 1, 1), last = new Date(Y, Mo, 0);
+  const mFrom = ymd(first), mTo = ymd(last);
+  const td = ymd(nowDate);
+  const n = (Y - nowDate.getFullYear()) * 12 + (Mo - 1 - nowDate.getMonth());
+  const kicker = n === 0 ? '이번 달' : n === 1 ? '다음 달' : n === -1 ? '지난달' : n > 0 ? `${n}달 뒤` : `${-n}달 전`;
+  const prev = ymd(new Date(Y, Mo - 2, 1)).slice(0, 7), next = ymd(new Date(Y, Mo, 1)).slice(0, 7);
+  const nav = `<div class="nav-row"><button data-act="go" data-to="#/month/${prev}">지난달</button>${n === 0 ? '' : '<button data-act="go" data-to="#/month">이번 달</button>'}<button data-act="go" data-to="#/month/${next}">다음 달</button></div>`;
+
+  const days = [];
+  for (let D = first; D <= last; D = addDays(D, 1)) days.push(ymd(D));
+  const lits = [];
+  for (const d of days) { const nm = C.LIT_NAME[C.liturgy(parse(d)).key]; if (nm && !lits.includes(nm)) lits.push(nm); }
+  const seas = SEASONS.filter((s) => s.start <= mTo && s.end >= mFrom);
+  const lit = `${esc(lits.join(', '))}${seas.length ? `<span>${esc(seas.map((s) => `${s.name} 시즌`).join(', '))}</span>` : ''}`;
+  let html = head(kicker, `${Y}년 ${Mo}월`, lit) + nav;
+
+  // 달력: 월요일(안식일)에서 시작해 주일로 닫는다
+  let grid = `<div class="mcal"><div class="mdow" aria-hidden="true">${DOW_HEAD.map((x, k) => `<span class="${k === SABBATH ? 'sab' : k === LORDS_DAY ? 'sun' : ''}">${x}</span>`).join('')}</div>`;
+  for (let W = monday(first); W <= last; W = addDays(W, 7)) {
+    const a = ymd(W) < mFrom ? mFrom : ymd(W);
+    const b = ymd(addDays(W, 6)) > mTo ? mTo : ymd(addDays(W, 6));
+    const sp = spansIn(a, b).map((s) => ({ ...s, s: s.start < a ? a : s.start, e: s.end > b ? b : s.end })).sort((x, y) => x.s.localeCompare(y.s) || y.e.localeCompare(x.e));
+    const laneEnd = [];
+    for (const s of sp) { let l = laneEnd.findIndex((e) => e < s.s); if (l < 0) { l = laneEnd.length; laneEnd.push(''); } laneEnd[l] = s.e; s.lane = l; }
+    grid += `<div class="mweek" style="--lanes:${laneEnd.length}">`;
+    for (const s of sp) {
+      const k0 = C.diffDays(parse(s.s), W), k1 = C.diffDays(parse(s.e), W);
+      grid += `<span class="mspan" aria-hidden="true" style="--c:${litColor(s.s)};left:calc(${k0} * 100% / 7 + 2px);width:calc(${k1 - k0 + 1} * 100% / 7 - 4px);top:calc(var(--top) + ${s.lane} * 15px)">${esc(s.title)}</span>`;
+    }
+    for (let k = 0; k < 7; k++) {
+      const D = addDays(W, k), d = ymd(D);
+      if (d < mFrom || d > mTo) { grid += `<div class="mday out" aria-hidden="true"><span class="lc"></span><span class="dn">${D.getDate()}</span></div>`; continue; }
+      const ls = cellLines(d);
+      const shown = ls.length > 3 ? ls.slice(0, 2) : ls;
+      const more = ls.length - shown.length;
+      const spanNames = sp.filter((s) => s.s <= d && d <= s.e).map((s) => s.title);
+      const label = [fmtDate(D), ...spanNames, ...ls.map((l) => l.t)].join(', ');
+      grid += `<button class="mday${k === SABBATH ? ' sab' : ''}${k === LORDS_DAY ? ' sun' : ''}${d === td ? ' today' : ''}${d === sel ? ' sel' : ''}" style="--lc:${litColor(d)}" data-act="msel" data-date="${d}" aria-label="${attr(label)}" aria-pressed="${d === sel}">
+        <span class="lc"></span><span class="dn">${D.getDate()}</span><span class="gap"></span>
+        ${shown.map((l) => `<span class="ln ${l.c}${l.done ? ' done' : ''}"${l.color ? ` style="color:${l.color}"` : ''}>${esc(l.t)}</span>`).join('')}${more ? `<span class="ln more">${more}개 더</span>` : ''}
+      </button>`;
+    }
+    grid += '</div>';
+  }
+  grid += '</div><p class="hint mcal-hint">칸 위의 색 띠는 교회력의 색입니다. 날짜를 누르면 그날의 일이 아래에 펼쳐집니다.</p>';
+  html += grid;
+
+  if (sel && sel >= mFrom && sel <= mTo) html += monthPeek(sel);
+
+  // 이 달의 주일 설교: 시리즈마다 묶는다
+  const suns = days.filter((d) => dow(parse(d)) === LORDS_DAY);
+  let ser = '', lastSeries = null;
+  for (const d of suns) {
+    const s = M.sermonFor(d);
+    const series = s && s.series ? s.series : '';
+    if (series !== lastSeries) { ser += series ? `<li class="ser-name">${esc(series)}</li>` : ''; lastSeries = series; }
+    const done = s ? STAGES.filter((st) => s.stages && s.stages[st.key]).length : 0;
+    const l = C.liturgy(parse(d)).label;
+    const what = s ? (s.title ? `「${s.title}」` : s.focus || '') : '';
+    ser += `<li class="row drow msun"><div class="meta num">${md(d)}</div><button class="body open" data-act="sheet" data-type="stages" data-sunday="${d}">
+      <div class="title ref">${esc(s && s.text ? s.text : '본문을 정하지 않았습니다')}</div>${what ? `<div class="sub">${esc(what)}</div>` : ''}<div class="sub lit">${esc(l)}</div></button>
+      <div class="meta">${done ? `준비 ${done}/${STAGES.length}` : ''}</div></li>`;
+  }
+  html += `<section class="sec"><div class="sec-head"><h2>주일 설교</h2><span class="aside">${suns.length}번</span></div><ul class="rows">${ser}</ul></section>`;
+
+  const plan = MONTHS[ym];
+  if (plan) html += `<section class="sec"><div class="sec-head"><h2>이달의 일</h2><span class="aside">MOSAIC ${Y}</span></div><ul class="rows">${plan.map((t) => `<li class="row"><span class="bullet church"></span><div class="body"><div class="title">${esc(t)}</div></div><span></span></li>`).join('')}</ul></section>`;
+
+  // 절기와 교회 일정
+  const dated = [];
+  for (const d of days) {
+    const k = C.keyDay(parse(d)); if (k) dated.push({ d, t: k, meta: '절기' });
+    const h = C.holidayOf(d); if (h && h !== k) dated.push({ d, t: h, meta: '공휴일' });
+  }
+  for (const e of CHURCH) {
+    if (e.end ? e.end >= mFrom && e.date <= mTo : e.date >= mFrom && e.date <= mTo) {
+      const sub = [e.note, e.end ? `${fmtDate(parse(e.date), false)}부터 ${fmtDate(parse(e.end), false)}까지` : ''].filter(Boolean).join(', ');
+      dated.push({ d: e.date < mFrom ? mFrom : e.date, t: e.title, sub, meta: '교회' });
+    }
+  }
+  dated.sort((x, y) => x.d.localeCompare(y.d));
+  if (dated.length) html += `<section class="sec"><div class="sec-head"><h2>절기와 교회 일정</h2></div><ul class="rows">${dated.map((x) => drow(x.d, x.t, x.sub, x.meta)).join('')}</ul></section>`;
+
+  // 모임과 약속: 반복 일정은 한 줄로 모으고, 한 번뿐인 일정은 날짜대로
+  const rec = M.items((i) => i.repeat && i.type === 'event').map((i) => ({ i, n: days.filter((d) => M.repeatHits(i, d)).length })).filter((x) => x.n).sort((x, y) => byTime(x.i, y.i));
+  const mRh = S.list('rhythm', (r) => r.freq === 'monthly');
+  const once = M.items((i) => i.type === 'event' && !i.repeat && i.date && i.date <= mTo && (i.endDate || i.date) >= mFrom).sort((x, y) => x.date.localeCompare(y.date) || byTime(x, y));
+  if (rec.length || mRh.length || once.length) {
+    html += `<section class="sec"><div class="sec-head"><h2>모임과 약속</h2></div><ul class="rows">
+      ${rec.map(({ i, n: cnt }) => `<li class="row drow"><div class="meta num">${esc(i.start || '')}</div><button class="body open" data-act="edit" data-id="${attr(`${i.id}@${days.find((d) => M.repeatHits(i, d))}`)}"><div class="title">${esc(i.title)}</div><div class="sub">${esc(M.repeatText(i))}</div></button><div class="meta">이달 ${cnt}번</div></li>`).join('')}
+      ${mRh.map((r) => `<li class="row drow"><div class="meta num">${esc(r.start || '')}</div><button class="body open" data-act="rhythm" data-id="${attr(r.id)}"><div class="title">${esc(r.title)}</div><div class="sub">매달 ${esc(String(r.monthDay))}일</div></button><div class="meta">리듬</div></li>`).join('')}
+      ${once.map((i) => drow(i.date < mFrom ? mFrom : i.date, i.title, [i.start ? `${i.start}${i.end ? `~${i.end}` : ''}` : '', i.endDate ? `${fmtDate(parse(i.endDate), false)}까지` : '', i.place || ''].filter(Boolean).join(', '), itemMeta(i), `data-act="edit" data-id="${attr(i.id)}"`)).join('')}
+    </ul></section>`;
+  }
+
+  const tasks = M.items((i) => i.type !== 'event' && !i.done && i.date && i.date >= mFrom && i.date <= mTo && !i.repeat).sort((x, y) => x.date.localeCompare(y.date) || byTime(x, y));
+  if (tasks.length) html += `<section class="sec"><div class="sec-head"><h2>날짜를 정한 할 일</h2><span class="aside">${tasks.length}개</span></div><ul class="rows">${tasks.map((i) => drow(i.date, i.title, i.start || '', itemMeta(i), `data-act="edit" data-id="${attr(i.id)}"`)).join('')}</ul></section>`;
+
+  if (seas.length) html += `<section class="sec"><div class="sec-head"><h2>사역 시즌</h2></div>${seas.map((s) => `<div class="goal"><div class="dna">${esc(s.name)} 시즌, ${esc(C.shortRange(s.start, s.end))}</div><div class="ctl">${esc(s.mosaic.join(', '))}</div></div>`).join('')}</section>`;
+  return html;
+}
+
+// 고른 날 펼쳐 보기
+function monthPeek(d) {
+  const D = parse(d);
+  const rows = [];
+  if (dow(D) === LORDS_DAY) {
+    const s = M.sermonFor(d);
+    if (s && (s.text || s.title || s.focus)) rows.push(`<li class="row"><span class="bullet church"></span><button class="body open" data-act="sheet" data-type="stages" data-sunday="${d}"><div class="title ref">${esc(s.text || s.series || '본문 미정')}</div><div class="sub">${esc([s.title ? `「${s.title}」` : s.focus, s.series].filter(Boolean).join(', '))}</div></button><div class="meta">설교</div></li>`);
+  }
+  const k = C.keyDay(D), h = C.holidayOf(d);
+  if (k) rows.push(`<li class="row"><span class="bullet church"></span><div class="body"><div class="title">${esc(k)}</div></div><div class="meta">절기</div></li>`);
+  if (h && h !== k) rows.push(`<li class="row"><span class="bullet holiday"></span><div class="body"><div class="title">${esc(h)}</div></div><div class="meta">공휴일</div></li>`);
+  for (const e of C.churchOn(d)) rows.push(`<li class="row"><span class="bullet church"></span><div class="body"><div class="title">${esc(e.title)}</div>${e.note || e.end ? `<div class="sub">${esc([e.note, e.end ? `${fmtDate(parse(e.end), false)}까지` : ''].filter(Boolean).join(', '))}</div>` : ''}</div><div class="meta">교회</div></li>`);
+  const spanItems = M.items((i) => multiDay(i) && i.date < d && i.endDate >= d);
+  const its = [...M.itemsOn(d), ...spanItems];
+  const ordered = [...its.filter((i) => i.start).sort(byTime), ...its.filter((i) => !i.start && i.type === 'event'), ...its.filter((i) => !i.start && i.type !== 'event').sort(byTime)];
+  for (const i of ordered) rows.push(itemRow(i, { time: true }));
+  for (const r of M.rhythmsOn(d).filter((r) => r.freq === 'monthly')) rows.push(`<li class="row"><span class="bullet"></span><button class="body open" data-act="rhythm" data-id="${attr(r.id)}"><div class="title">${esc(r.title)}</div></button><div class="meta">${esc(r.start || '리듬')}</div></li>`);
+  return `<section class="sec mpeek"><div class="sec-head"><h2>${esc(fmtDate(D))}</h2><span class="aside">${esc(C.liturgy(D).label)}</span></div>
+    ${rows.length ? `<ul class="rows">${rows.join('')}</ul>` : `<p class="hint">${dow(D) === SABBATH ? '안식일입니다. 적어 둔 일이 없습니다.' : '적어 둔 일이 없습니다.'}</p>`}
+    <div class="btn-row" style="margin-top:12px"><button class="btn btn-line" data-act="go" data-to="#/today/${d}">하루 화면 열기</button><button class="btn btn-quiet" data-act="sheet" data-type="quick" data-ctx="today" data-date="${d}" data-timed="1">일정 더하기</button></div>
+  </section>`;
+}
+
 // ───────── 해 ─────────
 const TAU = Math.PI * 2;
 function polar(r, a) { return [r * Math.cos(a), r * Math.sin(a)]; }
@@ -301,7 +465,12 @@ function arcPath(r, a0, a1) {
 }
 const COLOR_VAR = { advent: 'var(--advent)', gold: 'var(--gold)', green: 'var(--green)', lent: 'var(--lent)', passion: 'var(--passion)', fire: 'var(--fire)' };
 
-export function viewYear(year, sel, nowDate, draw) {
+export function viewYear(year, sel, nowDate, draw, mode = 'table') {
+  const years = [nowDate.getFullYear(), nowDate.getFullYear() + 1];
+  const bar = `<div class="year-bar"><div class="year-tabs">${years.map((yy) => `<button class="${yy === year ? 'on' : ''}" data-act="go" data-to="#/year/${yy}">${yy}</button>`).join('')}</div>
+    <div class="seg">${[['table', '열두 달'], ['ring', '나이테']].map(([k, t]) => `<button class="${mode === k ? 'on' : ''}" data-act="ymode" data-mode="${k}" aria-pressed="${mode === k}">${t}</button>`).join('')}</div></div>`;
+  if (mode === 'table') return head('한 해', `${year}년`, '', bar) + yearTable(year, nowDate) + goalsBlock(year);
+
   const y0 = new Date(year, 0, 1), y1 = new Date(year + 1, 0, 1);
   const days = C.diffDays(y1, y0);
   const ang = (dstr) => (C.diffDays(parse(dstr), y0) / days) * TAU - Math.PI / 2;
@@ -370,8 +539,7 @@ export function viewYear(year, sel, nowDate, draw) {
   svg += `<text class="center-t" x="0" y="44" text-anchor="middle">${esc(center3)}</text>`;
   svg += '</svg>';
 
-  const years = [nowDate.getFullYear(), nowDate.getFullYear() + 1];
-  let html = head('한 해', `${year}년`, '', `<div class="year-tabs" style="margin-top:10px">${years.map((yy) => `<button class="${yy === year ? 'on' : ''}" data-act="go" data-to="#/year/${yy}">${yy}</button>`).join('')}</div>`);
+  let html = head('한 해', `${year}년`, '', bar);
   html += `<div class="ring-wrap">${svg}</div>
     <div class="legend"><span><i style="background:var(--advent)"></i>절기</span><span><i style="background:color-mix(in srgb, var(--ink) 42%, transparent);height:6px"></i>사역 시즌</span><span><i style="background:color-mix(in srgb, var(--ink) 58%, transparent);height:3px"></i>설교 시리즈</span><span><i style="background:var(--fire);width:6px;height:6px;border-radius:50%"></i>공휴일</span><span><i style="background:var(--ink);width:6px;height:6px;border-radius:50%"></i>내 일정</span></div>`;
   html += yearDetail(year, sel, series);
@@ -384,11 +552,88 @@ export function viewYear(year, sel, nowDate, draw) {
   }).join('')}</section>`;
 
   const months = Object.entries(MONTHS).filter(([k]) => k.startsWith(String(year)));
-  if (months.length) html += `<section class="sec month-list"><div class="sec-head"><h2>달마다</h2></div>${months.map(([k, its]) => `<button data-act="go" data-to="#/week/${ymd(monday(new Date(year, Number(k.slice(5)) - 1, 4)))}"><span class="m">${Number(k.slice(5))}월</span><span class="dt">${its.length}개</span><span class="its">${esc(its.join(', '))}</span></button>`).join('')}</section>`;
+  if (months.length) html += `<section class="sec month-list"><div class="sec-head"><h2>달마다</h2></div>${months.map(([k, its]) => `<button data-act="go" data-to="#/month/${k}"><span class="m">${Number(k.slice(5))}월</span><span class="dt">${its.length}개</span><span class="its">${esc(its.join(', '))}</span></button>`).join('')}</section>`;
 
+  return html + goalsBlock(year);
+}
+
+function goalsBlock(year) {
   const goals = GOALS.filter((g) => g.year === year);
-  if (goals.length) html += `<section class="sec"><div class="sec-head"><h2>MOSAIC ${year} 실행계획</h2><span class="aside">${goals.length}개</span></div>${goals.map((g) => `<div class="goal"><div class="dna">${esc(g.dna)}${g.tag ? `, ${esc(g.tag)}` : ''}</div><div class="act">${esc(g.action)}</div>${g.control.length ? `<div class="ctl">${esc(g.control.join('. '))}</div>` : ''}</div>`).join('')}</section>`;
-  return html;
+  if (!goals.length) return '';
+  return `<section class="sec"><div class="sec-head"><h2>MOSAIC ${year} 실행계획</h2><span class="aside">${goals.length}개</span></div>${goals.map((g) => `<div class="goal"><div class="dna">${esc(g.dna)}${g.tag ? `, ${esc(g.tag)}` : ''}</div><div class="act">${esc(g.action)}</div>${g.control.length ? `<div class="ctl">${esc(g.control.join('. '))}</div>` : ''}</div>`).join('')}</section>`;
+}
+
+// 열두 달 계획표: 달마다 한 줄. 교회력 색, 사역 시즌, 설교 시리즈는 그달 안의 날짜 비율대로 세로 띠로 긋고,
+// 오른쪽에는 MOSAIC의 이달의 일과 날짜가 정해진 일을 적는다. 줄을 누르면 그달의 목회 달력이 열린다
+function yearTable(year, nowDate) {
+  const Y0 = `${year}-01-01`, Y1 = `${year}-12-31`;
+  const clipS = (s) => (s < Y0 ? Y0 : s), clipE = (e) => (e > Y1 ? Y1 : e);
+  const lit = C.liturgyBands(year);
+  const seas = SEASONS.filter((s) => s.end >= Y0 && s.start <= Y1).map((s) => ({ name: s.name, start: clipS(s.start), end: clipE(s.end), cls: s.id.endsWith('rest') ? 'rest' : '' }));
+  // 설교 한 편은 그 주일까지의 한 주를 차지한다
+  const sers = seriesOf(year).map((s, k) => ({ name: s.name, small: `${s.items.length}번`, start: clipS(addDaysStr(s.start, -6)), end: s.end, cls: k % 2 ? 'alt' : '' }));
+  // 이름표는 띠가 시작하는 달에 단다. 그달에 남은 몫이 작고 다음 달로 이어지면 다음 달 첫머리에 단다
+  for (const b of [...seas, ...sers]) {
+    const S0 = parse(b.start), dim = new Date(S0.getFullYear(), S0.getMonth() + 1, 0).getDate();
+    const mEnd = ymd(new Date(S0.getFullYear(), S0.getMonth(), dim));
+    b.label = (dim - S0.getDate() + 1) / dim < 0.36 && b.end > mEnd ? ymd(addDays(parse(mEnd), 1)) : b.start;
+  }
+  const td = ymd(nowDate);
+  let rows = '';
+  for (let m = 1; m <= 12; m++) {
+    const mk = `${year}-${C.pad(m)}`;
+    const dim = new Date(year, m, 0).getDate();
+    const mFrom = `${mk}-01`, mTo = `${mk}-${C.pad(dim)}`;
+    const pct = (d) => ((Number(d.slice(8, 10)) - 1) / dim) * 100;
+    const segs = (bars, draw) => bars.map((b) => {
+      const s = b.start < mFrom ? mFrom : b.start, e = b.end > mTo ? mTo : b.end;
+      if (s > e) return '';
+      const top = pct(s), h = ((Number(e.slice(8, 10)) - Number(s.slice(8, 10)) + 1) / dim) * 100;
+      return draw(b, top, h, s === b.start, e === b.end);
+    }).join('');
+    const label = (b) => (b.label >= mFrom && b.label <= mTo ? `<span class="bl" style="top:${pct(b.label).toFixed(2)}%">${esc(b.name)}${b.small ? `<small>${esc(b.small)}</small>` : ''}</span>` : '');
+    const litLane = segs(lit, (b, t, h) => `<i style="top:${t.toFixed(2)}%;height:${h.toFixed(2)}%;background:${COLOR_VAR[b.color]}"></i>`);
+    // 띠가 실제로 시작하고 끝나는 자리만 조금 띄워서 이웃한 시즌과 시리즈가 갈라져 보이게 한다
+    const bar = (b, t, h, s0, e0) => `<i class="${b.cls}" style="top:calc(${t.toFixed(2)}% + ${s0 ? 3 : 0}px);height:calc(${h.toFixed(2)}% - ${(s0 ? 3 : 0) + (e0 ? 3 : 0)}px)"></i>`;
+    const seaLane = segs(seas, bar) + seas.map(label).join('');
+    const serLane = segs(sers, bar) + sers.map(label).join('');
+
+    // 날짜가 정해진 일: 절기의 날, 설과 추석, 교회 일정(같은 이름의 회차는 묶음), 내 일정
+    const lines = [];
+    for (let d = 1; d <= dim; d++) {
+      const ds = `${mk}-${C.pad(d)}`;
+      const k = C.keyDay(parse(ds));
+      if (k) lines.push({ d: ds, when: md(ds), t: k, c: 'key', color: litColor(ds) });
+      const h = HOLIDAYS[ds];
+      if (h === '설날' || h === '추석') lines.push({ d: ds, when: md(ds), t: h, c: 'hol' });
+    }
+    const plan = MONTHS[mk] || [];
+    const groups = new Map();
+    for (const e of CHURCH) {
+      if (e.end) { if (e.date >= mFrom && e.date <= mTo && !plan.some((p) => p.includes(e.title))) lines.push({ d: e.date, when: `${md(e.date)}~${md(e.end)}`, t: e.title, c: 'church' }); continue; }
+      if (e.date < mFrom || e.date > mTo) continue;
+      const base = e.title.replace(/\s*\d+회차$/, '');
+      if (!groups.has(base)) groups.set(base, []);
+      groups.get(base).push(e);
+    }
+    for (const [base, es] of groups) lines.push(es.length > 1 ? { d: es[0].date, when: es.map((e) => md(e.date)).join(', '), t: base, c: 'church' } : { d: es[0].date, when: md(es[0].date), t: es[0].title, c: 'church' });
+    for (const i of M.items((i) => i.type === 'event' && !i.repeat && i.date && i.date >= mFrom && i.date <= mTo)) lines.push({ d: i.date, when: md(i.date), t: i.title, c: 'mine' });
+    lines.sort((a, b) => a.d.localeCompare(b.d));
+    const isNow = td.startsWith(mk);
+    rows += `<a class="yrow${isNow ? ' now' : ''}" href="#/month/${mk}" aria-label="${m}월 목회 달력 열기">
+      <div class="ym"><b>${m}</b>월</div>
+      <div class="lane lit" aria-hidden="true">${litLane}</div>
+      <div class="lane sea">${seaLane}</div>
+      <div class="lane ser">${serLane}</div>
+      <ul class="yev">${plan.map((t) => `<li class="yp">${esc(t)}</li>`).join('')}${lines.map((l, n) => `<li class="yl ${l.c}${n === 0 && plan.length ? ' first' : ''}"${l.color ? ` style="color:${l.color}"` : ''}><span class="d">${esc(l.when)}</span>${esc(l.t)}</li>`).join('')}</ul>
+      ${isNow ? `<span class="ynow" style="top:${pct(td).toFixed(2)}%" aria-hidden="true"></span>` : ''}
+    </a>`;
+  }
+  const legend = [['advent', '대림'], ['gold', '성탄과 부활'], ['green', '주현절 후, 성령강림절 후'], ['lent', '사순'], ['passion', '고난주간'], ['fire', '성령강림절']]
+    .map(([c, t]) => `<span><i style="background:var(--${c});width:8px;height:8px;border-radius:50%"></i>${t}</span>`).join('');
+  return `<div class="ytab"><div class="yhead" aria-hidden="true"><span></span><span></span><span>시즌</span><span>설교</span><span>계획과 날짜</span></div>${rows}</div>
+    <div class="legend" style="justify-content:flex-start">${legend}</div>
+    <p class="hint">달을 누르면 그달의 목회 달력이 열립니다.</p>`;
 }
 
 const addDaysStr = (d, n) => ymd(addDays(parse(d), n));
